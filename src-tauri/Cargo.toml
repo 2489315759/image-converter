@@ -20,6 +20,23 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+image = "0.25"
+rayon = "1"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+num_cpus = "1"
+chrono = { version = "0.4", features = ["serde"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+# NOTE: turbojpeg / image-webp / libheif-rs 刻意未加入：
+# - image crate 默认特性已覆盖 PNG/JPEG/WebP/BMP/TIFF（纯 Rust，无 C 依赖）
+# - libheif-rs (HEIC) 留待 M3 spike 验证后按需启用（feature flag）
 
