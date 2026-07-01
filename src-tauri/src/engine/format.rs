@@ -1,4 +1,10 @@
+use std::fs::File;
+use std::io::BufWriter;
 use std::path::{Path, PathBuf};
+
+use image::codecs::jpeg::JpegEncoder;
+use image::ImageEncoder;
+use image::{ExtendedColorType, GenericImageView};
 
 use crate::engine::resize::apply_resize;
 use crate::models::{ConversionConfig, ImageFormat, OverwritePolicy, TaskError};
@@ -7,7 +13,12 @@ use crate::models::{ConversionConfig, ImageFormat, OverwritePolicy, TaskError};
 ///
 /// 流程：打开 → 猜测格式 → 解码 → 应用 resize → 计算输出路径（处理同名策略）→ 编码写出。
 ///
-/// HEIC 编码暂不支持，返回 UnsupportedFormat（HEIC 仅作输入解码，见 M3 spike）。
+/// 质量参数：
+/// - JPEG：通过 JpegEncoder::new_with_quality 生效（有损）
+/// - WebP：image crate 0.25 仅支持无损编码，质量参数对 WebP 无效（纯 Rust 限制）
+/// - PNG/BMP/TIFF：无损格式，质量不适用
+///
+/// HEIC 编码暂不支持，返回 UnsupportedFormat（见 M3 spike）。
 pub fn convert(input: &Path, config: &ConversionConfig) -> Result<PathBuf, TaskError> {
     let reader = image::ImageReader::open(input).map_err(|e| TaskError::IoError(e.to_string()))?;
     let img = reader
@@ -26,22 +37,53 @@ pub fn convert(input: &Path, config: &ConversionConfig) -> Result<PathBuf, TaskE
     let ext = target_extension(config.target_format);
     let out = resolve_output_path(&config.output_dir, &stem, ext, config.overwrite);
 
-    let fmt = match config.target_format {
-        ImageFormat::Png => image::ImageFormat::Png,
-        ImageFormat::Jpeg => image::ImageFormat::Jpeg,
-        ImageFormat::WebP => image::ImageFormat::WebP,
-        ImageFormat::Bmp => image::ImageFormat::Bmp,
-        ImageFormat::Tiff => image::ImageFormat::Tiff,
+    encode(&img, config.target_format, config.quality, &out)?;
+    Ok(out)
+}
+
+/// 按目标格式编码写出。JPEG 应用质量参数；WebP 无损（纯 Rust 限制）；其余用默认编码。
+fn encode(
+    img: &image::DynamicImage,
+    target: ImageFormat,
+    quality: Option<u8>,
+    out: &Path,
+) -> Result<(), TaskError> {
+    let file = File::create(out).map_err(|e| TaskError::IoError(e.to_string()))?;
+    let w = BufWriter::new(file);
+    let (width, height) = img.dimensions();
+    let rgb = img.to_rgb8();
+
+    match target {
+        ImageFormat::Jpeg => {
+            let q = quality.unwrap_or(80);
+            let enc = JpegEncoder::new_with_quality(w, q);
+            enc.write_image(&rgb, width, height, ExtendedColorType::Rgb8)
+                .map_err(|e| TaskError::EncodeError(e.to_string()))?;
+        }
+        ImageFormat::WebP => {
+            // image 0.25 WebPEncoder 仅无损；质量参数对 WebP 无效
+            let enc = image::codecs::webp::WebPEncoder::new_lossless(w);
+            enc.write_image(&rgb, width, height, ExtendedColorType::Rgb8)
+                .map_err(|e| TaskError::EncodeError(e.to_string()))?;
+        }
+        ImageFormat::Png | ImageFormat::Bmp | ImageFormat::Tiff => {
+            // 无损格式，用默认编码（质量不适用）
+            let fmt = match target {
+                ImageFormat::Png => image::ImageFormat::Png,
+                ImageFormat::Bmp => image::ImageFormat::Bmp,
+                ImageFormat::Tiff => image::ImageFormat::Tiff,
+                _ => unreachable!(),
+            };
+            img.save_with_format(out, fmt)
+                .map_err(|e| TaskError::EncodeError(e.to_string()))?;
+        }
         ImageFormat::Heic => {
             return Err(TaskError::UnsupportedFormat(
                 "HEIC 编码暂不支持".to_string(),
-            ))
+            ));
         }
-    };
-
-    img.save_with_format(&out, fmt)
-        .map_err(|e| TaskError::EncodeError(e.to_string()))?;
-    Ok(out)
+    }
+    Ok(())
 }
 
 fn target_extension(fmt: ImageFormat) -> &'static str {
@@ -187,6 +229,52 @@ mod tests {
         assert!(
             !has_heic_variant,
             "若此断言失败，说明 image crate 已原生支持 HEIC，可移除降级策略"
+        );
+    }
+
+    #[test]
+    fn jpeg_quality_affects_file_size() {
+        // 回归保护：验证 JPEG 质量参数真正生效（曾因用 save_with_format 导致质量被忽略）
+        let dir = tempdir().unwrap();
+        // 用一张有细节的图（渐变+噪点），保证不同质量下大小差异明显
+        let mut img = image::RgbImage::new(200, 200);
+        for (x, y, px) in img.enumerate_pixels_mut() {
+            let v = ((x + y) % 50) as u8;
+            *px = image::Rgb([v.wrapping_add((x * 3) as u8), v.wrapping_add((y * 2) as u8), v]);
+        }
+        let src = dir.path().join("detail.png");
+        image::DynamicImage::ImageRgb8(img).save(&src).unwrap();
+
+        let low = {
+            let cfg = ConversionConfig {
+                target_format: ImageFormat::Jpeg,
+                resize: crate::models::ResizeSpec::None,
+                quality: Some(5),
+                keep_metadata: false,
+                output_dir: dir.path().to_path_buf(),
+                overwrite: OverwritePolicy::Rename,
+            };
+            convert(&src, &cfg).unwrap()
+        };
+        let high = {
+            let cfg = ConversionConfig {
+                target_format: ImageFormat::Jpeg,
+                resize: crate::models::ResizeSpec::None,
+                quality: Some(95),
+                keep_metadata: false,
+                output_dir: dir.path().to_path_buf(),
+                overwrite: OverwritePolicy::Rename,
+            };
+            convert(&src, &cfg).unwrap()
+        };
+
+        let low_size = std::fs::metadata(&low).unwrap().len();
+        let high_size = std::fs::metadata(&high).unwrap().len();
+        assert!(
+            low_size < high_size,
+            "JPEG 质量 5 ({}) 应小于质量 95 ({})，质量参数未生效",
+            low_size,
+            high_size
         );
     }
 }
