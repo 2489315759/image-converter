@@ -122,8 +122,9 @@ export function FileRow({
       <div style={{ fontSize: 12, color: "var(--color-text-secondary)", fontFamily: "var(--font-mono)", textAlign: "right", minWidth: 96 }}>
         {task.size_after ? (
           <>
-            <span style={{ color: "var(--color-complete)", fontWeight: 600 }}>{fmtSize(task.size_after)}</span>{" "}
-            <span style={{ color: "var(--color-text-tertiary)" }}>← {fmtSize(task.size_before)}</span>
+            <span style={{ color: "var(--color-text-tertiary)" }}>{fmtSize(task.size_before)}</span>{" "}
+            <span style={{ color: "var(--color-text-tertiary)" }}>→</span>{" "}
+            <span style={{ color: "var(--color-complete)", fontWeight: 600 }}>{fmtSize(task.size_after)}</span>
           </>
         ) : task.size_before ? (
           fmtSize(task.size_before)
