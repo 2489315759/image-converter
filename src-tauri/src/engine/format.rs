@@ -1,11 +1,11 @@
 use std::path::{Path, PathBuf};
 
+use crate::engine::resize::apply_resize;
 use crate::models::{ConversionConfig, ImageFormat, OverwritePolicy, TaskError};
 
 /// 将单张图片按 config 转换为目标格式并写出。
 ///
-/// 流程：打开 → 猜测格式 → 解码 → （resize 由调用方在 convert 之外应用，本函数仅格式转换）
-/// → 计算输出路径（处理同名策略）→ 编码写出。
+/// 流程：打开 → 猜测格式 → 解码 → 应用 resize → 计算输出路径（处理同名策略）→ 编码写出。
 ///
 /// HEIC 编码暂不支持，返回 UnsupportedFormat（HEIC 仅作输入解码，见 M3 spike）。
 pub fn convert(input: &Path, config: &ConversionConfig) -> Result<PathBuf, TaskError> {
@@ -15,6 +15,9 @@ pub fn convert(input: &Path, config: &ConversionConfig) -> Result<PathBuf, TaskE
         .map_err(|e| TaskError::DecodeError(e.to_string()))?
         .decode()
         .map_err(|e| TaskError::DecodeError(e.to_string()))?;
+
+    // 解码后立即应用 resize，释放前不持有原始像素超过必要时长
+    let img = apply_resize(img, &config.resize);
 
     let stem = input
         .file_stem()
