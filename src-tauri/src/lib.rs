@@ -4,6 +4,7 @@
 pub mod models;
 pub mod engine;
 pub mod commands;
+pub mod scheduler;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
