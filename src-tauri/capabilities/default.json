@@ -12,6 +12,7 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-start-dragging",
     "core:window:allow-is-maximized",
+    "core:path:default",
     "opener:default",
     "dialog:default",
     "fs:default"
