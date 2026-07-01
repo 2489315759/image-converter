@@ -1,8 +1,12 @@
 use std::path::{Path, PathBuf};
 
+use tauri::Manager;
+use uuid::Uuid;
+
 use crate::engine::format;
 use crate::models::{ConversionConfig, TaskError};
 use crate::scheduler::{self, BatchInput};
+use crate::settings::{self, AppSettings, Preset};
 
 /// 递归扫描目录下的图片文件，供"导入文件夹"使用。
 /// 前端 drag-drop 不会自动展开文件夹，故由 Rust 侧递归收集。
@@ -76,4 +80,62 @@ pub async fn convert_batch(
 
 fn task_error_to_string(e: TaskError) -> String {
     serde_json::to_string(&e).unwrap_or_else(|_| e.to_string_simple())
+}
+
+// =================== 设置持久化 (F-006) ===================
+
+fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("无法获取 app_data_dir: {}", e))?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join("settings.json"))
+}
+
+#[tauri::command]
+pub fn get_settings(app: tauri::AppHandle) -> Result<AppSettings, String> {
+    let path = settings_path(&app)?;
+    Ok(settings::load_settings_from(&path))
+}
+
+#[tauri::command]
+pub fn save_last_config(
+    app: tauri::AppHandle,
+    config: ConversionConfig,
+) -> Result<(), String> {
+    let path = settings_path(&app)?;
+    let mut s = settings::load_settings_from(&path);
+    s.last_config = config;
+    settings::save_settings_to(&s, &path)
+}
+
+#[tauri::command]
+pub fn save_preset(
+    app: tauri::AppHandle,
+    name: String,
+    config: ConversionConfig,
+) -> Result<Preset, String> {
+    let path = settings_path(&app)?;
+    let mut s = settings::load_settings_from(&path);
+    let preset = Preset {
+        id: uuid::Uuid::new_v4(),
+        name,
+        config,
+    };
+    s.presets.push(preset.clone());
+    settings::save_settings_to(&s, &path)?;
+    Ok(preset)
+}
+
+#[tauri::command]
+pub fn delete_preset(app: tauri::AppHandle, preset_id: Uuid) -> Result<(), String> {
+    let path = settings_path(&app)?;
+    let mut s = settings::load_settings_from(&path);
+    // 保留至少一个预设（默认）
+    if s.presets.len() <= 1 {
+        return Err("至少保留一个预设".to_string());
+    }
+    s.presets.retain(|p| p.id != preset_id);
+    settings::save_settings_to(&s, &path)
 }

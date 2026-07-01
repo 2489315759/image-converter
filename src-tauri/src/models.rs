@@ -28,7 +28,7 @@ pub enum TaskStatus {
 }
 
 /// 任务错误分类，UI 转人话表达（见 ux-expert 分析 §6.2）。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", content = "message")]
 pub enum TaskError {
     DecodeError(String),
@@ -40,7 +40,7 @@ pub enum TaskError {
 }
 
 /// 缩放规格。resize 在解码后、编码前于内存中完成。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type")]
 pub enum ResizeSpec {
     None,
@@ -50,7 +50,7 @@ pub enum ResizeSpec {
 }
 
 /// 同名文件输出策略。默认 Rename（如 name_1.png）。
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum OverwritePolicy {
     Skip,
     Overwrite,
@@ -58,7 +58,7 @@ pub enum OverwritePolicy {
 }
 
 /// 高级处理选项（F-004，标注实验性）。任意组合，在格式转换前应用。
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct AdvancedOptions {
     /// 黑白化（灰度转换）
     pub grayscale: bool,
@@ -69,7 +69,7 @@ pub struct AdvancedOptions {
 }
 
 /// 转换配置，驱动格式编解码、resize 与高级处理分支。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ConversionConfig {
     pub target_format: ImageFormat,
     pub resize: ResizeSpec,

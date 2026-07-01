@@ -5,6 +5,7 @@ pub mod models;
 pub mod engine;
 pub mod commands;
 pub mod scheduler;
+pub mod settings;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -20,6 +21,10 @@ pub fn run() {
             commands::convert_one,
             commands::convert_batch,
             commands::scan_images,
+            commands::get_settings,
+            commands::save_last_config,
+            commands::save_preset,
+            commands::delete_preset,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
