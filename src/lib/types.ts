@@ -34,6 +34,7 @@ export interface ConversionConfig {
   keep_metadata: boolean;
   output_dir: string;
   overwrite: OverwritePolicy;
+  advanced?: AdvancedOptions;
 }
 
 export interface ImageTask {
@@ -88,4 +89,23 @@ export function guessFormat(path: string): ImageFormat {
     default:
       return "Png";
   }
+}
+
+/// 高级处理选项（F-004，实验性）。
+export interface AdvancedOptions {
+  grayscale: boolean;
+  watermark: string | null;
+  remove_background: boolean;
+}
+
+export interface Preset {
+  id: string;
+  name: string;
+  config: ConversionConfig;
+}
+
+export interface AppSettings {
+  last_config: ConversionConfig;
+  presets: Preset[];
+  auto_open_output: boolean;
 }

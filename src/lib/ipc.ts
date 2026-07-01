@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { BatchInput, ConversionConfig } from "./types";
+import type { AppSettings, BatchInput, ConversionConfig, Preset } from "./types";
 
 /** 调用 Rust convert_one 命令。返回输出文件路径；失败时返回序列化的 TaskError 字符串。 */
 export const convertOne = (source: string, config: ConversionConfig): Promise<string> =>
@@ -20,3 +20,16 @@ export const convertBatch = (
 /** 递归扫描目录下的图片文件路径（供"导入文件夹"使用）。 */
 export const scanImages = (dir: string): Promise<string[]> =>
   invoke<string[]>("scan_images", { dir });
+
+// =================== 设置持久化 (F-006) ===================
+
+export const getSettings = (): Promise<AppSettings> => invoke<AppSettings>("get_settings");
+
+export const saveLastConfig = (config: ConversionConfig): Promise<void> =>
+  invoke<void>("save_last_config", { config });
+
+export const savePreset = (name: string, config: ConversionConfig): Promise<Preset> =>
+  invoke<Preset>("save_preset", { name, config });
+
+export const deletePreset = (presetId: string): Promise<void> =>
+  invoke<void>("delete_preset", { presetId });
