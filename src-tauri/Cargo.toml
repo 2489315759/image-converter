@@ -29,7 +29,7 @@ image = "0.25"
 rayon = "1"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
-tracing-subscriber = "0.3"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 num_cpus = "1"
 chrono = { version = "0.4", features = ["serde"] }
 

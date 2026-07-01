@@ -12,9 +12,13 @@
   "app": {
     "windows": [
       {
-        "title": "image-converter",
-        "width": 800,
-        "height": 600
+        "label": "main",
+        "title": "图转 · Image Converter",
+        "width": 1180,
+        "height": 780,
+        "minWidth": 900,
+        "minHeight": 600,
+        "decorations": false
       }
     ],
     "security": {
