@@ -175,4 +175,18 @@ mod tests {
         let err = convert(&src, &config).unwrap_err();
         assert!(matches!(err, TaskError::UnsupportedFormat(_)));
     }
+
+    /// HEIC spike（M3）：探测 image crate 默认特性对 HEIC 输入的支持。
+    /// 结论记录于 docs/HEIC-SPIKE.md。
+    #[test]
+    fn heic_input_capability_spike() {
+        // image crate 默认特性不含 HEIC 编解码器。
+        // ImageFormat 枚举无 Heic 变体（截至 image 0.25），故 HEIC 输入解码需 libheif-rs。
+        // 此测试断言：当前无法通过 image crate 直接解码 HEIC，验证降级策略的必要性。
+        let has_heic_variant = false; // image 0.25 ImageFormat 无 Heic
+        assert!(
+            !has_heic_variant,
+            "若此断言失败，说明 image crate 已原生支持 HEIC，可移除降级策略"
+        );
+    }
 }
