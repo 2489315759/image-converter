@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use crate::engine::format;
 use crate::models::{ConversionConfig, TaskError};
+use crate::scheduler::{self, BatchInput};
 
 /// 单图转换命令。图像解码/编码是 CPU 密集型，用 spawn_blocking 避免阻塞 Tauri 异步运行时。
 /// 错误以 serde 序列化的 TaskError 字符串返回，前端可反序列化或直接展示。
@@ -14,6 +15,33 @@ pub async fn convert_one(
         .await
         .map_err(|e| format!("任务线程异常: {}", e))?
         .map_err(task_error_to_string)
+}
+
+/// 批量转换命令。
+/// - tasks：前端生成 id 的任务输入，保证进度事件可回填到正确列表项
+/// - max_concurrency：可选并发上限，缺省=num_cpus，硬钳制在 [1, num_cpus*2]
+///
+/// 进度通过 "task://progress" 事件推送（每项 Processing + 最终状态）。
+/// 重试：前端对失败项重调本命令（复用同一 id），不单独设 retry_task 命令，
+/// 避免在 Rust 侧维护跨命令的 BatchJob 状态。
+#[tauri::command]
+pub async fn convert_batch(
+    app: tauri::AppHandle,
+    tasks: Vec<BatchInput>,
+    config: ConversionConfig,
+    max_concurrency: Option<usize>,
+) -> Result<(), String> {
+    let conc = max_concurrency
+        .unwrap_or_else(num_cpus::get)
+        .clamp(1, num_cpus::get() * 2);
+
+    tokio::task::spawn_blocking(move || {
+        scheduler::run_batch(app, tasks, config, conc);
+    })
+    .await
+    .map_err(|e| format!("批量任务线程异常: {}", e))?;
+
+    Ok(())
 }
 
 fn task_error_to_string(e: TaskError) -> String {

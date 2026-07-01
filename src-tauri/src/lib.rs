@@ -16,7 +16,10 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .invoke_handler(tauri::generate_handler![commands::convert_one])
+        .invoke_handler(tauri::generate_handler![
+            commands::convert_one,
+            commands::convert_batch,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
