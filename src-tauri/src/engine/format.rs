@@ -6,18 +6,20 @@ use image::codecs::jpeg::JpegEncoder;
 use image::ImageEncoder;
 use image::{ExtendedColorType, GenericImageView};
 
+use crate::engine::advanced::apply_advanced;
 use crate::engine::resize::apply_resize;
 use crate::models::{ConversionConfig, ImageFormat, OverwritePolicy, TaskError};
 
 /// 将单张图片按 config 转换为目标格式并写出。
 ///
-/// 流程：打开 → 猜测格式 → 解码 → 应用 resize → 计算输出路径（处理同名策略）→ 编码写出。
+/// 流程：打开 → 猜测格式 → 解码 → 应用 resize → 应用高级处理 → 计算输出路径 → 编码写出。
 ///
 /// 质量参数：
 /// - JPEG：通过 JpegEncoder::new_with_quality 生效（有损，1..100）
 /// - WebP：通过 webp crate（libwebp）有损编码，质量 1..100 映射到 libwebp 的 0.0..100.0
 /// - PNG/BMP/TIFF：无损格式，质量不适用
 ///
+/// 高级处理（F-004，实验性）：去背景/黑白化/水印，在 resize 后、编码前应用。
 /// HEIC 编码暂不支持，返回 UnsupportedFormat（见 M3 spike）。
 pub fn convert(input: &Path, config: &ConversionConfig) -> Result<PathBuf, TaskError> {
     let reader = image::ImageReader::open(input).map_err(|e| TaskError::IoError(e.to_string()))?;
@@ -27,8 +29,9 @@ pub fn convert(input: &Path, config: &ConversionConfig) -> Result<PathBuf, TaskE
         .decode()
         .map_err(|e| TaskError::DecodeError(e.to_string()))?;
 
-    // 解码后立即应用 resize，释放前不持有原始像素超过必要时长
+    // 解码后立即应用 resize，再应用高级处理
     let img = apply_resize(img, &config.resize);
+    let img = apply_advanced(img, &config.advanced);
 
     let stem = input
         .file_stem()
@@ -144,6 +147,7 @@ mod tests {
             keep_metadata: false,
             output_dir: dir.to_path_buf(),
             overwrite: OverwritePolicy::Rename,
+            advanced: crate::models::AdvancedOptions::default(),
         }
     }
 
@@ -257,6 +261,7 @@ mod tests {
                 keep_metadata: false,
                 output_dir: dir.path().to_path_buf(),
                 overwrite: OverwritePolicy::Rename,
+            advanced: crate::models::AdvancedOptions::default(),
             };
             convert(&src, &cfg).unwrap()
         };
@@ -268,6 +273,7 @@ mod tests {
                 keep_metadata: false,
                 output_dir: dir.path().to_path_buf(),
                 overwrite: OverwritePolicy::Rename,
+            advanced: crate::models::AdvancedOptions::default(),
             };
             convert(&src, &cfg).unwrap()
         };
@@ -302,6 +308,7 @@ mod tests {
                 keep_metadata: false,
                 output_dir: dir.path().to_path_buf(),
                 overwrite: OverwritePolicy::Rename,
+            advanced: crate::models::AdvancedOptions::default(),
             };
             convert(&src, &cfg).unwrap()
         };
@@ -313,6 +320,7 @@ mod tests {
                 keep_metadata: false,
                 output_dir: dir.path().to_path_buf(),
                 overwrite: OverwritePolicy::Rename,
+            advanced: crate::models::AdvancedOptions::default(),
             };
             convert(&src, &cfg).unwrap()
         };

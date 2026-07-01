@@ -114,6 +114,7 @@ mod tests {
             keep_metadata: false,
             output_dir: dir.to_path_buf(),
             overwrite: OverwritePolicy::Rename,
+            advanced: crate::models::AdvancedOptions::default(),
         }
     }
 

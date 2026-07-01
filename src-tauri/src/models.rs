@@ -57,7 +57,18 @@ pub enum OverwritePolicy {
     Rename,
 }
 
-/// 转换配置，驱动格式编解码与 resize 分支。
+/// 高级处理选项（F-004，标注实验性）。任意组合，在格式转换前应用。
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AdvancedOptions {
+    /// 黑白化（灰度转换）
+    pub grayscale: bool,
+    /// 加文字水印（内容为空则不加水印）
+    pub watermark: Option<String>,
+    /// 去背景（基础阈值法，实验性，质量有限）
+    pub remove_background: bool,
+}
+
+/// 转换配置，驱动格式编解码、resize 与高级处理分支。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConversionConfig {
     pub target_format: ImageFormat,
@@ -67,6 +78,9 @@ pub struct ConversionConfig {
     pub keep_metadata: bool,
     pub output_dir: PathBuf,
     pub overwrite: OverwritePolicy,
+    /// 高级处理（F-004），可选
+    #[serde(default)]
+    pub advanced: AdvancedOptions,
 }
 
 /// 单个图片转换任务。状态可序列化，支持中断后恢复。
