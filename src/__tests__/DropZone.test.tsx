@@ -6,6 +6,13 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn(),
 }));
 
+// mock ipc 的 scanImages（DropZone 导入文件夹按钮用到）
+vi.mock("../lib/ipc", () => ({
+  scanImages: vi.fn().mockResolvedValue([]),
+  convertBatch: vi.fn(),
+  convertOne: vi.fn(),
+}));
+
 import { DropZone } from "../components/DropZone";
 
 describe("DropZone", () => {

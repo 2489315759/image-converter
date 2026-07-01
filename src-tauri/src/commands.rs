@@ -1,8 +1,38 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::engine::format;
 use crate::models::{ConversionConfig, TaskError};
 use crate::scheduler::{self, BatchInput};
+
+/// 递归扫描目录下的图片文件，供"导入文件夹"使用。
+/// 前端 drag-drop 不会自动展开文件夹，故由 Rust 侧递归收集。
+const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "tiff", "tif", "heic"];
+
+#[tauri::command]
+pub fn scan_images(dir: PathBuf) -> Result<Vec<PathBuf>, String> {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out)?;
+            } else if let Some(ext) = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|s| s.to_lowercase())
+            {
+                if IMAGE_EXTS.contains(&ext.as_str()) {
+                    out.push(path);
+                }
+            }
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    walk(&dir, &mut out).map_err(|e| e.to_string())?;
+    out.sort();
+    Ok(out)
+}
 
 /// 单图转换命令。图像解码/编码是 CPU 密集型，用 spawn_blocking 避免阻塞 Tauri 异步运行时。
 /// 错误以 serde 序列化的 TaskError 字符串返回，前端可反序列化或直接展示。

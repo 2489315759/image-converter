@@ -50,3 +50,42 @@ export interface ImageTask {
   started_at: string | null;
   completed_at: string | null;
 }
+
+/// 前端生成 id 的批量任务输入，保证进度事件可回填到正确列表项。
+export interface BatchInput {
+  id: string;
+  source_path: string;
+}
+
+/// Rust 推送的进度事件载荷（scheduler::TaskProgress 镜像）。
+export interface TaskProgress {
+  id: string;
+  status: TaskStatus;
+  output_path: string | null;
+  size_before: number;
+  size_after: number | null;
+  error: TaskError | null;
+}
+
+/// 从文件扩展名猜测格式（仅用于 UI 展示，Rust 侧以实际解码为准）。
+export function guessFormat(path: string): ImageFormat {
+  const ext = path.toLowerCase().split(".").pop() ?? "";
+  switch (ext) {
+    case "png":
+      return "Png";
+    case "jpg":
+    case "jpeg":
+      return "Jpeg";
+    case "webp":
+      return "WebP";
+    case "bmp":
+      return "Bmp";
+    case "tif":
+    case "tiff":
+      return "Tiff";
+    case "heic":
+      return "Heic";
+    default:
+      return "Png";
+  }
+}

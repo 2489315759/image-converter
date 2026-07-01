@@ -19,6 +19,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::convert_one,
             commands::convert_batch,
+            commands::scan_images,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

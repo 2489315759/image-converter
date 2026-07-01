@@ -1,6 +1,22 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { ConversionConfig } from "./types";
+import type { BatchInput, ConversionConfig } from "./types";
 
 /** 调用 Rust convert_one 命令。返回输出文件路径；失败时返回序列化的 TaskError 字符串。 */
 export const convertOne = (source: string, config: ConversionConfig): Promise<string> =>
   invoke<string>("convert_one", { source, config });
+
+/** 批量转换命令。进度通过 "task://progress" 事件推送，本 Promise 在整批完成后 resolve。 */
+export const convertBatch = (
+  tasks: BatchInput[],
+  config: ConversionConfig,
+  maxConcurrency?: number,
+): Promise<void> =>
+  invoke<void>("convert_batch", {
+    tasks,
+    config,
+    maxConcurrency: maxConcurrency ?? null,
+  });
+
+/** 递归扫描目录下的图片文件路径（供"导入文件夹"使用）。 */
+export const scanImages = (dir: string): Promise<string[]> =>
+  invoke<string[]>("scan_images", { dir });
