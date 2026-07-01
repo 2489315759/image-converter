@@ -77,8 +77,18 @@ export function DropZone({ onFiles }: DropZoneProps) {
         }}
       >
         <div style={{ fontSize: 15, fontWeight: 600 }}>将图片拖到这里</div>
-        <div style={{ fontSize: 12, color: "var(--color-text-tertiary)", margin: "8px 0 16px" }}>
-          支持 PNG / JPG / WebP / BMP / TIFF，可拖入多张或导入整个文件夹
+        <div style={{ fontSize: 12, color: "var(--color-text-tertiary)", margin: "8px 0 12px" }}>
+          支持批量导入，可拖入多张或整个文件夹。所有处理均在本地完成，不上传任何文件。
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center", marginBottom: 16 }}>
+          {["PNG", "JPG", "WebP", "BMP", "TIFF"].map((f) => (
+            <span key={f} style={{ fontSize: 11, fontWeight: 500, color: "var(--color-text-secondary)", background: "var(--color-canvas)", border: "1px solid var(--color-border)", padding: "2px 8px", borderRadius: 999 }}>
+              {f}
+            </span>
+          ))}
+          <span style={{ fontSize: 11, fontWeight: 500, color: "var(--color-warning)", background: "var(--color-warning-soft)", border: "1px solid var(--color-warning)", padding: "2px 8px", borderRadius: 999 }}>
+            HEIC · 实验
+          </span>
         </div>
         <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
           <button onClick={handleImportFiles} style={btnStyle}>导入图片</button>
