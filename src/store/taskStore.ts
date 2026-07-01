@@ -10,6 +10,9 @@ interface TaskState {
   addSources: (sources: string[], targetFormat: ImageTask["target_format"]) => void;
   /** 启动整批转换（处理所有 Pending 任务）。 */
   startConvert: (config: ConversionConfig) => Promise<void>;
+  /** 重新转换所有项：把 Completed/Failed/Skipped 重置为 Pending 后转换。
+   *  用于改了质量/格式后对已转换项重新转换。复用原 id。 */
+  reconvertAll: (config: ConversionConfig) => Promise<void>;
   /** 仅重试失败项（复用原 id，状态回 Pending）。 */
   retryFailed: (config: ConversionConfig) => Promise<void>;
   removeTask: (id: string) => void;
@@ -73,6 +76,32 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     try {
       await convertBatch(
         failed.map((t) => ({ id: t.id, source_path: t.source_path })),
+        config,
+      );
+    } finally {
+      set({ isConverting: false });
+    }
+  },
+
+  reconvertAll: async (config) => {
+    const all = get().tasks;
+    if (all.length === 0) return;
+    // 所有项重置为 Pending（含已完成/失败/跳过），复用原 id，清空旧结果
+    set((state) => ({
+      isConverting: true,
+      tasks: state.tasks.map((t) => ({
+        ...t,
+        status: "Pending" as const,
+        progress: 0,
+        error: null,
+        output_path: null,
+        size_after: null,
+        completed_at: null,
+      })),
+    }));
+    try {
+      await convertBatch(
+        all.map((t) => ({ id: t.id, source_path: t.source_path })),
         config,
       );
     } finally {

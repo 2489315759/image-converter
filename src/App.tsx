@@ -29,6 +29,7 @@ function App() {
   const isConverting = useTaskStore((s) => s.isConverting);
   const addSources = useTaskStore((s) => s.addSources);
   const startConvert = useTaskStore((s) => s.startConvert);
+  const reconvertAll = useTaskStore((s) => s.reconvertAll);
   const retryFailed = useTaskStore((s) => s.retryFailed);
   const removeTask = useTaskStore((s) => s.removeTask);
   const clear = useTaskStore((s) => s.clear);
@@ -59,9 +60,16 @@ function App() {
 
   const handleConvert = async () => {
     const config = await buildConfig();
-    await startConvert(config);
     const state = useTaskStore.getState();
-    if (state.tasks.some((t) => t.status === "Failed")) {
+    const hasPending = state.tasks.some((t) => t.status === "Pending");
+    // 有 Pending 项 → 只转 Pending；否则（改了设置想重转）→ 重新转换所有项
+    if (hasPending) {
+      await startConvert(config);
+    } else {
+      await reconvertAll(config);
+    }
+    const finalState = useTaskStore.getState();
+    if (finalState.tasks.some((t) => t.status === "Failed")) {
       setShowFailure(true);
     } else if (autoOpen) {
       try {
@@ -209,20 +217,20 @@ function App() {
                 )}
                 <button
                   onClick={handleConvert}
-                  disabled={isConverting || tasks.every((t) => t.status !== "Pending")}
+                  disabled={isConverting || tasks.length === 0}
                   style={{
                     padding: "8px 18px",
                     borderRadius: "var(--radius-sm)",
                     border: "none",
-                    background: isConverting || tasks.every((t) => t.status !== "Pending") ? "var(--color-text-tertiary)" : "var(--color-accent)",
+                    background: isConverting || tasks.length === 0 ? "var(--color-text-tertiary)" : "var(--color-accent)",
                     color: "#fff",
-                    cursor: isConverting || tasks.every((t) => t.status !== "Pending") ? "not-allowed" : "pointer",
+                    cursor: isConverting || tasks.length === 0 ? "not-allowed" : "pointer",
                     fontSize: 13,
                     fontWeight: 500,
                     minWidth: 120,
                   }}
                 >
-                  {isConverting ? "转换中…" : "开始转换"}
+                  {isConverting ? "转换中…" : done > 0 ? "重新转换" : "开始转换"}
                 </button>
               </div>
             </div>
