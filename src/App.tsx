@@ -51,7 +51,7 @@ function App() {
   const buildConfig = async (): Promise<ConversionConfig> => ({
     target_format: fmt,
     resize: buildResize(resizeMode, maxW, scalePct),
-    quality: fmt === "Jpeg" ? quality : null,
+    quality: fmt === "Jpeg" || fmt === "WebP" ? quality : null,
     keep_metadata: false,
     output_dir: outputDir ?? (await homeDir()),
     overwrite: "Rename",
@@ -118,8 +118,8 @@ function App() {
   const failedTasks = tasks.filter((t) => t.status === "Failed");
   const done = tasks.filter((t) => t.status === "Completed").length;
   const hasTasks = tasks.length > 0;
-  // 质量参数仅对 JPEG 生效；WebP 为纯 Rust 无损编码（image crate 限制），PNG/BMP/TIFF 无损
-  const showQuality = fmt === "Jpeg";
+  // 质量参数对有损格式生效：JPEG（JpegEncoder）与 WebP（libwebp 有损编码）
+  const showQuality = fmt === "Jpeg" || fmt === "WebP";
 
   return (
     <div style={{ height: "100vh", display: "flex", flexDirection: "column" }}>
@@ -253,8 +253,8 @@ function App() {
                       <option>Tiff</option>
                     </select>
                     {fmt === "WebP" && (
-                      <div style={{ fontSize: 11, color: "var(--color-warning)", marginTop: 2 }}>
-                        WebP 为无损压缩（纯 Rust 限制，质量参数不适用）
+                      <div style={{ fontSize: 11, color: "var(--color-text-tertiary)", marginTop: 2 }}>
+                        WebP 有损压缩（质量越低体积越小）
                       </div>
                     )}
                     {(fmt === "Png" || fmt === "Bmp" || fmt === "Tiff") && (

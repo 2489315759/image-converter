@@ -14,8 +14,8 @@ use crate::models::{ConversionConfig, ImageFormat, OverwritePolicy, TaskError};
 /// 流程：打开 → 猜测格式 → 解码 → 应用 resize → 计算输出路径（处理同名策略）→ 编码写出。
 ///
 /// 质量参数：
-/// - JPEG：通过 JpegEncoder::new_with_quality 生效（有损）
-/// - WebP：image crate 0.25 仅支持无损编码，质量参数对 WebP 无效（纯 Rust 限制）
+/// - JPEG：通过 JpegEncoder::new_with_quality 生效（有损，1..100）
+/// - WebP：通过 webp crate（libwebp）有损编码，质量 1..100 映射到 libwebp 的 0.0..100.0
 /// - PNG/BMP/TIFF：无损格式，质量不适用
 ///
 /// HEIC 编码暂不支持，返回 UnsupportedFormat（见 M3 spike）。
@@ -41,33 +41,37 @@ pub fn convert(input: &Path, config: &ConversionConfig) -> Result<PathBuf, TaskE
     Ok(out)
 }
 
-/// 按目标格式编码写出。JPEG 应用质量参数；WebP 无损（纯 Rust 限制）；其余用默认编码。
+/// 按目标格式编码写出。
+/// - JPEG：JpegEncoder::new_with_quality（有损）
+/// - WebP：webp crate 有损编码（libwebp），质量 1..100 → 0.0..100.0
+/// - PNG/BMP/TIFF：默认无损编码
 fn encode(
     img: &image::DynamicImage,
     target: ImageFormat,
     quality: Option<u8>,
     out: &Path,
 ) -> Result<(), TaskError> {
-    let file = File::create(out).map_err(|e| TaskError::IoError(e.to_string()))?;
-    let w = BufWriter::new(file);
-    let (width, height) = img.dimensions();
-    let rgb = img.to_rgb8();
-
     match target {
         ImageFormat::Jpeg => {
+            let file = File::create(out).map_err(|e| TaskError::IoError(e.to_string()))?;
+            let w = BufWriter::new(file);
             let q = quality.unwrap_or(80);
             let enc = JpegEncoder::new_with_quality(w, q);
+            let (width, height) = img.dimensions();
+            let rgb = img.to_rgb8();
             enc.write_image(&rgb, width, height, ExtendedColorType::Rgb8)
                 .map_err(|e| TaskError::EncodeError(e.to_string()))?;
         }
         ImageFormat::WebP => {
-            // image 0.25 WebPEncoder 仅无损；质量参数对 WebP 无效
-            let enc = image::codecs::webp::WebPEncoder::new_lossless(w);
-            enc.write_image(&rgb, width, height, ExtendedColorType::Rgb8)
+            // webp crate 有损编码。质量 1..100 映射到 libwebp 的 0.0..100.0。
+            let q = quality.unwrap_or(80) as f32;
+            let encoder = webp::Encoder::from_image(img)
                 .map_err(|e| TaskError::EncodeError(e.to_string()))?;
+            let encoded = encoder.encode(q);
+            std::fs::write(out, &*encoded)
+                .map_err(|e| TaskError::IoError(e.to_string()))?;
         }
         ImageFormat::Png | ImageFormat::Bmp | ImageFormat::Tiff => {
-            // 无损格式，用默认编码（质量不适用）
             let fmt = match target {
                 ImageFormat::Png => image::ImageFormat::Png,
                 ImageFormat::Bmp => image::ImageFormat::Bmp,
@@ -273,6 +277,51 @@ mod tests {
         assert!(
             low_size < high_size,
             "JPEG 质量 5 ({}) 应小于质量 95 ({})，质量参数未生效",
+            low_size,
+            high_size
+        );
+    }
+
+    #[test]
+    fn webp_quality_affects_file_size() {
+        // 回归保护：验证 WebP 有损编码质量参数生效（用 webp crate / libwebp）
+        let dir = tempdir().unwrap();
+        let mut img = image::RgbImage::new(200, 200);
+        for (x, y, px) in img.enumerate_pixels_mut() {
+            let v = ((x + y) % 50) as u8;
+            *px = image::Rgb([v.wrapping_add((x * 3) as u8), v.wrapping_add((y * 2) as u8), v]);
+        }
+        let src = dir.path().join("detail.png");
+        image::DynamicImage::ImageRgb8(img).save(&src).unwrap();
+
+        let low = {
+            let cfg = ConversionConfig {
+                target_format: ImageFormat::WebP,
+                resize: crate::models::ResizeSpec::None,
+                quality: Some(5),
+                keep_metadata: false,
+                output_dir: dir.path().to_path_buf(),
+                overwrite: OverwritePolicy::Rename,
+            };
+            convert(&src, &cfg).unwrap()
+        };
+        let high = {
+            let cfg = ConversionConfig {
+                target_format: ImageFormat::WebP,
+                resize: crate::models::ResizeSpec::None,
+                quality: Some(95),
+                keep_metadata: false,
+                output_dir: dir.path().to_path_buf(),
+                overwrite: OverwritePolicy::Rename,
+            };
+            convert(&src, &cfg).unwrap()
+        };
+
+        let low_size = std::fs::metadata(&low).unwrap().len();
+        let high_size = std::fs::metadata(&high).unwrap().len();
+        assert!(
+            low_size < high_size,
+            "WebP 质量 5 ({}) 应小于质量 95 ({})，有损编码未生效",
             low_size,
             high_size
         );

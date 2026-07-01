@@ -27,6 +27,9 @@ serde_json = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
 image = "0.25"
 rayon = "1"
+# webp crate 封装 libwebp（C，经 libwebp-sys 用 cc crate 编译，Windows/macOS 开箱即用）
+# 用于有损 WebP 编码（image crate 0.25 的 WebPEncoder 仅支持无损）
+webp = "0.3"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -37,6 +40,7 @@ chrono = { version = "0.4", features = ["serde"] }
 tempfile = "3"
 
 # NOTE: turbojpeg / image-webp / libheif-rs 刻意未加入：
-# - image crate 默认特性已覆盖 PNG/JPEG/WebP/BMP/TIFF（纯 Rust，无 C 依赖）
+# - image crate 默认特性已覆盖 PNG/JPEG/WebP/BMP/TIFF 解码 + PNG/JPEG/BMP/TIFF 编码
+# - WebP 有损编码用 webp crate（libwebp C，经 cc 编译）
 # - libheif-rs (HEIC) 留待 M3 spike 验证后按需启用（feature flag）
 
