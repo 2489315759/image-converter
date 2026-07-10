@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { homeDir } from "@tauri-apps/api/path";
+import { dirname } from "@tauri-apps/api/path";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { TitleBar } from "./components/TitleBar";
@@ -9,7 +10,7 @@ import { FailureModal } from "./components/FailureModal";
 import { PresetModal } from "./components/PresetModal";
 import { setupTaskListener, useTaskStore } from "./store/taskStore";
 import { useSettingsStore } from "./store/settingsStore";
-import { convertBatch } from "./lib/ipc";
+import { convertBatch, expandImageSources, openOutputDirectory } from "./lib/ipc";
 import type {
   AdvancedOptions,
   ConversionConfig,
@@ -44,6 +45,7 @@ function App() {
   const retryFailed = useTaskStore((s) => s.retryFailed);
   const removeTask = useTaskStore((s) => s.removeTask);
   const clear = useTaskStore((s) => s.clear);
+  const cancelConvert = useTaskStore((s) => s.cancelConvert);
 
   const settings = useSettingsStore((s) => s.settings);
   const settingsLoaded = useSettingsStore((s) => s.loaded);
@@ -63,6 +65,7 @@ function App() {
   const [autoOpen, setAutoOpen] = useState(true);
   const [advanced, setAdvanced] = useState<AdvancedOptions>(defaultAdvanced());
   const [showFailure, setShowFailure] = useState(false);
+  const [outputOpenError, setOutputOpenError] = useState<string | null>(null);
   const [showPresetModal, setShowPresetModal] = useState(false);
   const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
 
@@ -73,6 +76,23 @@ function App() {
     loadSettings();
     return () => unlisten?.();
   }, []);
+
+  // Windows 文件资源管理器拖入由 Tauri 原生事件提供路径；浏览器 DataTransfer
+  // 在桌面 WebView 中不保证包含 path，因此在空状态和任务列表状态都在此处理。
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    getCurrentWindow()
+      .onDragDropEvent((event) => {
+        if (event.payload.type !== "drop") return;
+        expandImageSources(event.payload.paths)
+          .then((images) => {
+            if (images.length) addSources(images, fmt);
+          })
+          .catch((error) => console.error("导入拖入内容失败:", error));
+      })
+      .then((handler) => (unlisten = handler));
+    return () => unlisten?.();
+  }, [addSources, fmt]);
 
   // 设置加载完成后填充 UI 状态
   const lastAppliedSettingsId = useRef<string | null>(null);
@@ -95,9 +115,9 @@ function App() {
     target_format: fmt,
     resize: buildResize(resizeMode, maxW, scalePct),
     quality: fmt === "Jpeg" || fmt === "WebP" ? quality : null,
-    output_dir: outputDir ?? (await homeDir()),
+    output_dir: outputDir ?? "",
     overwrite: "Rename",
-    advanced,
+    advanced: { ...advanced, watermark: null },
   }), [fmt, quality, resizeMode, maxW, scalePct, outputDir, advanced]);
 
   // 设置变化时持久化（防抖）
@@ -112,18 +132,25 @@ function App() {
   }, [fmt, quality, resizeMode, maxW, scalePct, advanced, settingsLoaded, buildConfig, persistLastConfig]);
 
   const handleConvert = async () => {
+    setOutputOpenError(null);
     const config = await buildConfig();
     const state = useTaskStore.getState();
     const hasPending = state.tasks.some((t) => t.status === "Pending");
     if (hasPending) await startConvert(config);
+    else if (state.tasks.some((t) => t.status === "Failed")) await retryFailed(config);
     else await reconvertAll(config);
     const finalState = useTaskStore.getState();
     if (finalState.tasks.some((t) => t.status === "Failed")) {
       setShowFailure(true);
     } else if (autoOpen) {
       try {
-        await openPath(config.output_dir);
-      } catch { /* ignore */ }
+        const outputPath = finalState.tasks.find((task) => task.output_path)?.output_path
+          ?? state.tasks[0]?.source_path;
+        const destination = config.output_dir || (outputPath ? await dirname(outputPath) : "");
+        if (destination) await openOutputDirectory(destination);
+      } catch {
+        setOutputOpenError("转换已完成，但无法自动打开输出目录。");
+      }
     }
   };
 
@@ -161,10 +188,23 @@ function App() {
   const continueAdd = async () => {
     const selected = await openDialog({
       multiple: true,
-      filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "bmp", "tiff", "tif", "heic"] }],
+      filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "bmp", "tiff", "tif"] }],
     });
     if (Array.isArray(selected)) addSources(selected, fmt);
     else if (typeof selected === "string") addSources([selected], fmt);
+  };
+
+  const handleContinueDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    const paths = Array.from(e.dataTransfer.files)
+      .map((file) => (file as File & { path?: string }).path)
+      .filter((path): path is string => Boolean(path));
+    const images = await expandImageSources(paths);
+    if (images.length) addSources(images, fmt);
+  };
+
+  const handleClear = () => {
+    if (confirm(`确认清空当前 ${tasks.length} 个任务吗？`)) clear();
   };
 
   const handleApplyPreset = async (presetId: string) => {
@@ -184,6 +224,10 @@ function App() {
 
   const failedTasks = tasks.filter((t) => t.status === "Failed");
   const done = tasks.filter((t) => t.status === "Completed").length;
+  const skipped = tasks.filter((t) => t.status === "Skipped").length;
+  const cancelled = tasks.filter((t) => t.status === "Cancelled").length;
+  const settled = done + skipped + failedTasks.length + cancelled;
+  const pendingCount = tasks.filter((t) => t.status === "Pending").length;
   const hasTasks = tasks.length > 0;
   const showQuality = fmt === "Jpeg" || fmt === "WebP";
   const presets = settings?.presets ?? [];
@@ -196,6 +240,7 @@ function App() {
           <div
             onClick={continueAdd}
             onDragOver={(e) => e.preventDefault()}
+            onDrop={handleContinueDrop}
             style={{
               height: 28, flexShrink: 0, display: "flex", alignItems: "center",
               justifyContent: "center", gap: 6, fontSize: 12,
@@ -218,6 +263,8 @@ function App() {
               >
                 <span style={{ fontSize: 12, color: "var(--color-text-secondary)", whiteSpace: "nowrap" }}>
                   已导入 <strong style={{ color: "var(--color-text-primary)" }}>{tasks.length}</strong> 张 · 完成 {done}
+                  {skipped > 0 && <span> · 跳过 {skipped}</span>}
+                  {cancelled > 0 && <span> · 已取消 {cancelled}</span>}
                   {failedTasks.length > 0 && (
                     <span style={{ color: "var(--color-failed)", fontWeight: 600 }}> · 失败 {failedTasks.length}</span>
                   )}
@@ -225,18 +272,20 @@ function App() {
                 <div style={{ flex: 1, height: 4, background: "var(--color-muted)", borderRadius: 999, overflow: "hidden" }}>
                   <div
                     style={{
-                      width: `${tasks.length ? (done / tasks.length) * 100 : 0}%`,
+                      width: `${tasks.length ? (settled / tasks.length) * 100 : 0}%`,
                       height: "100%", background: "var(--color-accent)", transition: "width .3s",
                     }}
                   />
                 </div>
-                <button onClick={clear} disabled={isConverting} style={ghostBtn}>清空</button>
+                {isConverting && <button onClick={cancelConvert} style={ghostBtn}>取消转换</button>}
+                <button onClick={handleClear} disabled={isConverting} style={ghostBtn}>清空</button>
               </div>
 
               <div style={{ flex: 1, minHeight: 0 }}>
                 <FileList
                   tasks={tasks}
                   onRemove={removeTask}
+                  onOpenOutput={(path) => { openPath(path).catch(() => {}); }}
                   height={Math.max(200, Math.min(tasks.length, 8) * 56)}
                 />
               </div>
@@ -254,6 +303,11 @@ function App() {
                     查看失败 ({failedTasks.length})
                   </button>
                 )}
+                {outputOpenError && (
+                  <span style={{ alignSelf: "center", fontSize: 12, color: "var(--color-failed)" }}>
+                    {outputOpenError}
+                  </span>
+                )}
                 <button
                   onClick={handleConvert}
                   disabled={isConverting || tasks.length === 0}
@@ -266,7 +320,13 @@ function App() {
                     fontSize: 13, fontWeight: 500, minWidth: 120,
                   }}
                 >
-                  {isConverting ? "转换中…" : done > 0 ? "重新转换" : "开始转换"}
+                  {isConverting
+                    ? "转换中…"
+                    : pendingCount > 0
+                      ? `转换剩余 ${pendingCount} 张`
+                      : failedTasks.length > 0
+                        ? `重试失败 ${failedTasks.length} 张`
+                        : "全部重新转换"}
                 </button>
               </div>
             </div>
@@ -276,10 +336,10 @@ function App() {
                 width: 300, flexShrink: 0,
                 borderLeft: "1px solid var(--color-border)",
                 background: "var(--color-subtle)",
-                overflowY: "auto", display: "flex", flexDirection: "column",
+                overflow: "hidden", display: "flex", flexDirection: "column", minHeight: 0,
               }}
             >
-              <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 18 }}>
+              <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 18 }}>
                 {/* 预设 */}
                 <div style={setGroup}>
                   <div style={setTitle}>预设</div>
@@ -393,28 +453,35 @@ function App() {
                   </div>
                   <div style={switchRow}>
                     <span style={switchLbl}>黑白化</span>
-                    <label style={switchWrap}>
-                      <input type="checkbox" checked={advanced.grayscale} onChange={(e) => setAdvanced({ ...advanced, grayscale: e.target.checked })} />
-                      <span style={{ ...switchTrack, background: advanced.grayscale ? "var(--color-accent)" : "var(--color-border-strong)" }} />
-                    </label>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={advanced.grayscale}
+                      aria-label="黑白化"
+                      onClick={() => setAdvanced({ ...advanced, grayscale: !advanced.grayscale })}
+                      style={{ ...switchTrack, background: advanced.grayscale ? "var(--color-accent)" : "var(--color-border-strong)" }}
+                    >
+                      <span style={{ ...switchThumb, transform: advanced.grayscale ? "translateX(14px)" : "translateX(0)" }} />
+                    </button>
                   </div>
                   <div style={switchRow}>
                     <span style={switchLbl}>去背景（基础）</span>
-                    <label style={switchWrap}>
-                      <input type="checkbox" checked={advanced.remove_background} onChange={(e) => setAdvanced({ ...advanced, remove_background: e.target.checked })} />
-                      <span style={{ ...switchTrack, background: advanced.remove_background ? "var(--color-accent)" : "var(--color-border-strong)" }} />
-                    </label>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={advanced.remove_background}
+                      aria-label="去背景（基础）"
+                      onClick={() => setAdvanced({ ...advanced, remove_background: !advanced.remove_background })}
+                      style={{ ...switchTrack, background: advanced.remove_background ? "var(--color-accent)" : "var(--color-border-strong)" }}
+                    >
+                      <span style={{ ...switchThumb, transform: advanced.remove_background ? "translateX(14px)" : "translateX(0)" }} />
+                    </button>
                   </div>
-                  <div style={field}>
-                    <label style={fieldLabel}>水印文字（可选）</label>
-                    <input
-                      type="text"
-                      value={advanced.watermark ?? ""}
-                      placeholder="留空不添加"
-                      onChange={(e) => setAdvanced({ ...advanced, watermark: e.target.value || null })}
-                      style={inputStyle}
-                    />
-                  </div>
+                  {advanced.remove_background && fmt === "Jpeg" && (
+                    <div style={{ fontSize: 11, color: "var(--color-warning)", lineHeight: 1.5 }}>
+                      JPEG 不支持透明背景；请改用 PNG 或 WebP 保留去背景效果。
+                    </div>
+                  )}
                 </div>
 
                 {/* 位置 */}
@@ -423,27 +490,29 @@ function App() {
                   <div style={field}>
                     <label style={fieldLabel}>输出目录</label>
                     <button onClick={pickOutputDir} style={{ ...inputStyle, textAlign: "left", fontFamily: "var(--font-mono)", fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {outputDir ? `…${outputDir.slice(-28)}` : "选择目录…"}
+                      {outputDir ? `…${outputDir.slice(-28)}` : "自动：与各原图同目录"}
                     </button>
                   </div>
                   <div style={switchRow}>
                     <span style={switchLbl}>完成后自动打开目录</span>
-                    <label style={switchWrap}>
-                    <input
-                      type="checkbox"
-                      checked={autoOpen}
-                      onChange={(e) => {
-                        const value = e.target.checked;
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={autoOpen}
+                      aria-label="完成后自动打开目录"
+                      onClick={() => {
+                        const value = !autoOpen;
                         setAutoOpen(value);
                         persistAutoOpenOutput(value);
                       }}
-                    />
-                      <span style={{ ...switchTrack, background: autoOpen ? "var(--color-accent)" : "var(--color-border-strong)" }} />
-                    </label>
+                      style={{ ...switchTrack, background: autoOpen ? "var(--color-accent)" : "var(--color-border-strong)" }}
+                    >
+                      <span style={{ ...switchThumb, transform: autoOpen ? "translateX(14px)" : "translateX(0)" }} />
+                    </button>
                   </div>
                 </div>
               </div>
-              <div style={{ marginTop: "auto", padding: "12px 16px", borderTop: "1px solid var(--color-border)", fontSize: 11, color: "var(--color-text-tertiary)", textAlign: "center" }}>
+              <div style={{ flexShrink: 0, padding: "12px 16px", borderTop: "1px solid var(--color-border)", fontSize: 11, color: "var(--color-text-tertiary)", textAlign: "center" }}>
                 设置自动保存到本地
               </div>
             </aside>
@@ -484,8 +553,8 @@ const segStyle: React.CSSProperties = { display: "flex", background: "var(--colo
 const segBtn: React.CSSProperties = { flex: 1, border: "none", fontFamily: "inherit", fontSize: 12, fontWeight: 500, padding: "6px 8px", borderRadius: 5, cursor: "pointer" };
 const switchRow: React.CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between" };
 const switchLbl: React.CSSProperties = { fontSize: 12, color: "var(--color-text-secondary)" };
-const switchWrap: React.CSSProperties = { position: "relative", width: 34, height: 20, cursor: "pointer" };
-const switchTrack: React.CSSProperties = { position: "absolute", inset: 0, borderRadius: 999, transition: "background .15s" };
+const switchTrack: React.CSSProperties = { width: 34, height: 20, padding: 2, border: "none", borderRadius: 999, display: "flex", alignItems: "center", cursor: "pointer", transition: "background .15s" };
+const switchThumb: React.CSSProperties = { display: "block", width: 16, height: 16, borderRadius: "50%", background: "#fff", boxShadow: "0 1px 2px rgba(15, 23, 42, .25)", transition: "transform .15s" };
 const ghostBtn: React.CSSProperties = { padding: "7px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border-strong)", background: "var(--color-canvas)", color: "var(--color-text-primary)", cursor: "pointer", fontSize: 13 };
 
 export default App;

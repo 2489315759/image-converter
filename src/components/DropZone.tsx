@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { scanImages } from "../lib/ipc";
+import { expandImageSources, scanImages } from "../lib/ipc";
 
 interface DropZoneProps {
   onFiles: (paths: string[]) => void;
@@ -13,13 +13,16 @@ interface DropZoneProps {
 export function DropZone({ onFiles }: DropZoneProps) {
   const [over, setOver] = useState(false);
 
-  const handleDrop = (e: React.DragEvent) => {
+  const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     setOver(false);
     const paths = Array.from(e.dataTransfer.files)
       .map((f) => (f as File & { path?: string }).path)
       .filter((p): p is string => Boolean(p));
-    if (paths.length) onFiles(paths);
+    if (paths.length) {
+      const images = await expandImageSources(paths);
+      if (images.length) onFiles(images);
+    }
   };
 
   const handleImportFiles = async () => {
@@ -28,7 +31,7 @@ export function DropZone({ onFiles }: DropZoneProps) {
       filters: [
         {
           name: "Images",
-          extensions: ["png", "jpg", "jpeg", "webp", "bmp", "tiff", "tif", "heic"],
+          extensions: ["png", "jpg", "jpeg", "webp", "bmp", "tiff", "tif"],
         },
       ],
     });
@@ -86,9 +89,6 @@ export function DropZone({ onFiles }: DropZoneProps) {
               {f}
             </span>
           ))}
-          <span style={{ fontSize: 11, fontWeight: 500, color: "var(--color-warning)", background: "var(--color-warning-soft)", border: "1px solid var(--color-warning)", padding: "2px 8px", borderRadius: 999 }}>
-            HEIC · 实验
-          </span>
         </div>
         <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
           <button onClick={handleImportFiles} style={btnStyle}>导入图片</button>

@@ -1,3 +1,5 @@
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { useState } from "react";
 import type { ImageTask, TaskError } from "../lib/types";
 
 /** 技术错误 → 人话表达（ux-expert 分析 §6.2）。避免向普通用户暴露堆栈/错误码。 */
@@ -58,11 +60,14 @@ export function FileRow({
   task,
   onRetry,
   onRemove,
+  onOpenOutput,
 }: {
   task: ImageTask;
   onRetry?: (id: string) => void;
   onRemove?: (id: string) => void;
+  onOpenOutput?: (path: string) => void;
 }) {
+  const [previewFailed, setPreviewFailed] = useState(false);
   const meta = STATUS_META[task.status];
   const isFailed = task.status === "Failed";
   const badge = extBadge(task.source_format);
@@ -80,21 +85,19 @@ export function FileRow({
         background: isFailed ? "var(--color-failed-soft)" : "transparent",
       }}
     >
-      <div
-        style={{
-          width: 40,
-          height: 40,
-          borderRadius: "var(--radius-sm)",
-          background: badge.bg,
-          color: "#fff",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          fontSize: 10,
-          fontWeight: 700,
-        }}
-      >
-        {badge.text}
+      <div style={{ width: 40, height: 40, borderRadius: "var(--radius-sm)", overflow: "hidden", background: badge.bg }}>
+        {previewFailed ? (
+          <div style={{ height: "100%", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 700 }}>
+            {badge.text}
+          </div>
+        ) : (
+          <img
+            src={convertFileSrc(task.source_path)}
+            alt=""
+            onError={() => setPreviewFailed(true)}
+            style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }}
+          />
+        )}
       </div>
       <div style={{ minWidth: 0 }}>
         <div
@@ -168,6 +171,25 @@ export function FileRow({
             }}
           >
             ↻
+          </button>
+        )}
+        {task.status === "Completed" && task.output_path && onOpenOutput && (
+          <button
+            onClick={() => onOpenOutput(task.output_path!)}
+            title="打开输出文件"
+            aria-label="打开输出文件"
+            style={{
+              width: 24,
+              height: 24,
+              border: "none",
+              background: "transparent",
+              color: "var(--color-text-tertiary)",
+              borderRadius: "var(--radius-sm)",
+              cursor: "pointer",
+              fontSize: 14,
+            }}
+          >
+            ↗
           </button>
         )}
         {!isFailed && onRemove && task.status !== "Processing" && (

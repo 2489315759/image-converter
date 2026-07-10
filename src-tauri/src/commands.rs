@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use tauri::Manager;
+use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
 use crate::engine::format;
@@ -11,9 +13,19 @@ use crate::settings::{self, AppSettings, Preset};
 
 static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 
+#[derive(Clone, Default)]
+pub struct BatchControl(Arc<AtomicBool>);
+
 /// 递归扫描目录下的图片文件，供"导入文件夹"使用。
 /// 前端 drag-drop 不会自动展开文件夹，故由 Rust 侧递归收集。
-const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "tiff", "tif", "heic"];
+const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "tiff", "tif"];
+
+fn is_supported_image(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| IMAGE_EXTS.contains(&ext.to_lowercase().as_str()))
+        .unwrap_or(false)
+}
 
 #[tauri::command]
 pub fn scan_images(dir: PathBuf) -> Result<Vec<PathBuf>, String> {
@@ -23,20 +35,18 @@ pub fn scan_images(dir: PathBuf) -> Result<Vec<PathBuf>, String> {
             let path = entry.path();
             if path.is_dir() {
                 walk(&path, out)?;
-            } else if let Some(ext) = path
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|s| s.to_lowercase())
-            {
-                if IMAGE_EXTS.contains(&ext.as_str()) {
-                    out.push(path);
-                }
+            } else if is_supported_image(&path) {
+                out.push(path);
             }
         }
         Ok(())
     }
     let mut out = Vec::new();
-    walk(&dir, &mut out).map_err(|e| e.to_string())?;
+    if dir.is_dir() {
+        walk(&dir, &mut out).map_err(|e| e.to_string())?;
+    } else if dir.is_file() && is_supported_image(&dir) {
+        out.push(dir);
+    }
     out.sort();
     Ok(out)
 }
@@ -63,6 +73,7 @@ pub async fn convert_one(source: PathBuf, config: ConversionConfig) -> Result<Pa
 #[tauri::command]
 pub async fn convert_batch(
     app: tauri::AppHandle,
+    control: tauri::State<'_, BatchControl>,
     tasks: Vec<BatchInput>,
     config: ConversionConfig,
     max_concurrency: Option<usize>,
@@ -71,13 +82,30 @@ pub async fn convert_batch(
         .unwrap_or_else(num_cpus::get)
         .clamp(1, num_cpus::get() * 2);
 
+    control.0.store(false, Ordering::Release);
+    let cancelled = control.0.clone();
     tokio::task::spawn_blocking(move || {
-        scheduler::run_batch(app, tasks, config, conc);
+        scheduler::run_batch(app, tasks, config, conc, cancelled);
     })
     .await
     .map_err(|e| format!("批量任务线程异常: {}", e))?;
 
     Ok(())
+}
+
+#[tauri::command]
+pub fn cancel_batch(control: tauri::State<'_, BatchControl>) {
+    control.0.store(true, Ordering::Release);
+}
+
+#[tauri::command]
+pub fn open_output_directory(app: tauri::AppHandle, path: PathBuf) -> Result<(), String> {
+    if !path.is_dir() {
+        return Err("输出目录不存在".to_string());
+    }
+    app.opener()
+        .open_path(path.to_string_lossy(), None::<&str>)
+        .map_err(|error| error.to_string())
 }
 
 fn task_error_to_string(e: TaskError) -> String {

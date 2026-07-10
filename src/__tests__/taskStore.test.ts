@@ -6,6 +6,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 vi.mock("../lib/ipc", () => ({
   convertBatch: vi.fn().mockResolvedValue(undefined),
+  cancelBatch: vi.fn().mockResolvedValue(undefined),
   scanImages: vi.fn().mockResolvedValue([]),
   convertOne: vi.fn(),
 }));

@@ -1,5 +1,7 @@
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -81,6 +83,7 @@ pub fn run_batch(
     tasks: Vec<BatchInput>,
     config: ConversionConfig,
     max_concurrency: usize,
+    cancelled: Arc<AtomicBool>,
 ) {
     let threads = max_concurrency.clamp(1, num_cpus::get() * 2);
     let pool = rayon::ThreadPoolBuilder::new()
@@ -90,6 +93,20 @@ pub fn run_batch(
 
     pool.install(move || {
         tasks.par_iter().for_each(|task| {
+            if cancelled.load(Ordering::Acquire) {
+                let _ = app.emit(
+                    "task://progress",
+                    TaskProgress {
+                        id: task.id,
+                        status: TaskStatus::Cancelled,
+                        output_path: None,
+                        size_before: 0,
+                        size_after: None,
+                        error: None,
+                    },
+                );
+                return;
+            }
             // 发送 Processing 事件（UI 逐项状态可见）
             let _ = app.emit(
                 "task://progress",

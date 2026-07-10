@@ -47,11 +47,18 @@ pub fn convert(input: &Path, config: &ConversionConfig) -> Result<ConversionOutc
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "output".to_string());
     let ext = target_extension(config.target_format);
-    std::fs::create_dir_all(&config.output_dir).map_err(|e| TaskError::IoError(e.to_string()))?;
+    let output_dir = if config.output_dir.as_os_str().is_empty() {
+        input
+            .parent()
+            .ok_or_else(|| TaskError::IoError("无法确定原图所在目录".to_string()))?
+    } else {
+        &config.output_dir
+    };
+    std::fs::create_dir_all(output_dir).map_err(|e| TaskError::IoError(e.to_string()))?;
     let _write_guard = OUTPUT_WRITE_LOCK
         .lock()
         .map_err(|_| TaskError::IoError("输出文件锁不可用".to_string()))?;
-    let out = resolve_output_path(&config.output_dir, &stem, ext, config.overwrite);
+    let out = resolve_output_path(output_dir, &stem, ext, config.overwrite);
     if config.overwrite == OverwritePolicy::Skip && out.exists() {
         return Ok(ConversionOutcome {
             status: TaskStatus::Skipped,
@@ -227,6 +234,23 @@ mod tests {
             b"existing",
             "原 a.jpg 不应被覆盖"
         );
+    }
+
+    #[test]
+    fn empty_output_dir_writes_next_to_source() {
+        let dir = tempdir().unwrap();
+        let source_dir = dir.path().join("source");
+        fs::create_dir(&source_dir).unwrap();
+        let src = source_dir.join("a.png");
+        image::RgbImage::from_pixel(2, 2, image::Rgb([1, 2, 3]))
+            .save(&src)
+            .unwrap();
+
+        let mut config = cfg(ImageFormat::Jpeg, dir.path());
+        config.output_dir.clear();
+        let output = convert(&src, &config).unwrap().output_path.unwrap();
+
+        assert_eq!(output.parent(), Some(source_dir.as_path()));
     }
 
     #[test]

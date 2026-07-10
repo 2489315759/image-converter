@@ -14,12 +14,15 @@ pub fn run() {
         .init();
 
     tauri::Builder::default()
+        .manage(commands::BatchControl::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .invoke_handler(tauri::generate_handler![
             commands::convert_one,
             commands::convert_batch,
+            commands::cancel_batch,
+            commands::open_output_directory,
             commands::scan_images,
             commands::get_settings,
             commands::save_last_config,

@@ -56,6 +56,15 @@ button {
   font-family: inherit;
 }
 
+.window-control:hover {
+  background: var(--color-muted) !important;
+  border-color: transparent !important;
+}
+
+.window-control-close:hover {
+  background: #fff1f2 !important;
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { convertBatch } from "../lib/ipc";
+import { cancelBatch, convertBatch } from "../lib/ipc";
 import { guessFormat, type ConversionConfig, type ImageTask, type TaskProgress } from "../lib/types";
 
 interface TaskState {
@@ -15,6 +15,7 @@ interface TaskState {
   reconvertAll: (config: ConversionConfig) => Promise<void>;
   /** 仅重试失败项（复用原 id，状态回 Pending）。 */
   retryFailed: (config: ConversionConfig) => Promise<void>;
+  cancelConvert: () => Promise<void>;
   removeTask: (id: string) => void;
   clear: () => void;
   /** 应用一条进度事件（由事件监听器调用）。 */
@@ -82,6 +83,10 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     }
   },
 
+  cancelConvert: async () => {
+    if (get().isConverting) await cancelBatch();
+  },
+
   reconvertAll: async (config) => {
     const all = get().tasks;
     if (all.length === 0) return;
@@ -122,7 +127,9 @@ export const useTaskStore = create<TaskState>((set, get) => ({
               size_before: p.size_before || t.size_before,
               size_after: p.size_after,
               error: p.error,
-              completed_at: p.status === "Completed" || p.status === "Failed" ? new Date().toISOString() : t.completed_at,
+              completed_at: ["Completed", "Failed", "Skipped", "Cancelled"].includes(p.status)
+                ? new Date().toISOString()
+                : t.completed_at,
             }
           : t,
       ),

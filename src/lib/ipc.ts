@@ -17,9 +17,20 @@ export const convertBatch = (
     maxConcurrency: maxConcurrency ?? null,
   });
 
+export const cancelBatch = (): Promise<void> => invoke<void>("cancel_batch");
+
+export const openOutputDirectory = (path: string): Promise<void> =>
+  invoke<void>("open_output_directory", { path });
+
 /** 递归扫描目录下的图片文件路径（供"导入文件夹"使用）。 */
 export const scanImages = (dir: string): Promise<string[]> =>
   invoke<string[]>("scan_images", { dir });
+
+/** 将拖入的文件和文件夹统一展开为受支持的图片路径。 */
+export const expandImageSources = async (paths: string[]): Promise<string[]> => {
+  const groups = await Promise.all(paths.map(scanImages));
+  return [...new Set(groups.flat())];
+};
 
 // =================== 设置持久化 (F-006) ===================
 

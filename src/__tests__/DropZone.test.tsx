@@ -9,6 +9,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 // mock ipc 的 scanImages（DropZone 导入文件夹按钮用到）
 vi.mock("../lib/ipc", () => ({
   scanImages: vi.fn().mockResolvedValue([]),
+  expandImageSources: vi.fn().mockResolvedValue(["/fake/a.png"]),
   convertBatch: vi.fn(),
   convertOne: vi.fn(),
 }));
@@ -30,7 +31,7 @@ describe("DropZone", () => {
     expect(screen.getByText(/PNG/)).toBeInTheDocument();
   });
 
-  it("拖入文件时调用 onFiles 传入路径", () => {
+  it("拖入文件时展开来源并传入图片路径", async () => {
     const onFiles = vi.fn();
     render(<DropZone onFiles={onFiles} />);
 
@@ -41,7 +42,7 @@ describe("DropZone", () => {
       dataTransfer: { files: [fakeFile] },
     });
 
-    expect(onFiles).toHaveBeenCalledWith(["/fake/a.png"]);
+    await vi.waitFor(() => expect(onFiles).toHaveBeenCalledWith(["/fake/a.png"]));
   });
 
   it("拖入无 path 的文件不调用 onFiles", () => {

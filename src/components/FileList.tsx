@@ -6,13 +6,14 @@ interface RowData {
   tasks: ImageTask[];
   onRetry?: (id: string) => void;
   onRemove?: (id: string) => void;
+  onOpenOutput?: (path: string) => void;
 }
 
-function Row({ index, style, tasks, onRetry, onRemove }: RowComponentProps<RowData>) {
+function Row({ index, style, tasks, onRetry, onRemove, onOpenOutput }: RowComponentProps<RowData>) {
   const task = tasks[index];
   return (
     <div style={style}>
-      <FileRow task={task} onRetry={onRetry} onRemove={onRemove} />
+      <FileRow task={task} onRetry={onRetry} onRemove={onRemove} onOpenOutput={onOpenOutput} />
     </div>
   );
 }
@@ -26,11 +27,13 @@ export function FileList({
   tasks,
   onRetry,
   onRemove,
+  onOpenOutput,
   height = 400,
 }: {
   tasks: ImageTask[];
   onRetry?: (id: string) => void;
   onRemove?: (id: string) => void;
+  onOpenOutput?: (path: string) => void;
   height?: number;
 }) {
   return (
@@ -38,7 +41,7 @@ export function FileList({
       rowComponent={Row}
       rowCount={tasks.length}
       rowHeight={56}
-      rowProps={{ tasks, onRetry, onRemove }}
+      rowProps={{ tasks, onRetry, onRemove, onOpenOutput }}
       defaultHeight={height}
       style={{ width: "100%", height }}
     />
