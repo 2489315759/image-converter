@@ -1,9 +1,9 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-pub mod models;
-pub mod engine;
 pub mod commands;
+pub mod engine;
+pub mod models;
 pub mod scheduler;
 pub mod settings;
 
@@ -23,6 +23,7 @@ pub fn run() {
             commands::scan_images,
             commands::get_settings,
             commands::save_last_config,
+            commands::save_auto_open_output,
             commands::save_preset,
             commands::delete_preset,
         ])

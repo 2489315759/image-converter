@@ -31,7 +31,6 @@ export interface ConversionConfig {
   target_format: ImageFormat;
   resize: ResizeSpec;
   quality: number | null;
-  keep_metadata: boolean;
   output_dir: string;
   overwrite: OverwritePolicy;
   advanced?: AdvancedOptions;
@@ -43,7 +42,6 @@ export interface ImageTask {
   source_format: ImageFormat;
   target_format: ImageFormat;
   status: TaskStatus;
-  progress: number;
   error: TaskError | null;
   output_path: string | null;
   size_before: number;

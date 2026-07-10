@@ -28,6 +28,9 @@ export const getSettings = (): Promise<AppSettings> => invoke<AppSettings>("get_
 export const saveLastConfig = (config: ConversionConfig): Promise<void> =>
   invoke<void>("save_last_config", { config });
 
+export const saveAutoOpenOutput = (autoOpenOutput: boolean): Promise<void> =>
+  invoke<void>("save_auto_open_output", { autoOpenOutput });
+
 export const savePreset = (name: string, config: ConversionConfig): Promise<Preset> =>
   invoke<Preset>("save_preset", { name, config });
 

@@ -49,6 +49,7 @@ function App() {
   const settingsLoaded = useSettingsStore((s) => s.loaded);
   const loadSettings = useSettingsStore((s) => s.load);
   const persistLastConfig = useSettingsStore((s) => s.persistLastConfig);
+  const persistAutoOpenOutput = useSettingsStore((s) => s.persistAutoOpenOutput);
   const savePreset = useSettingsStore((s) => s.savePreset);
   const removePreset = useSettingsStore((s) => s.removePreset);
 
@@ -94,7 +95,6 @@ function App() {
     target_format: fmt,
     resize: buildResize(resizeMode, maxW, scalePct),
     quality: fmt === "Jpeg" || fmt === "WebP" ? quality : null,
-    keep_metadata: false,
     output_dir: outputDir ?? (await homeDir()),
     overwrite: "Rename",
     advanced,
@@ -109,7 +109,7 @@ function App() {
       buildConfig().then((config) => persistLastConfig(config));
     }, 500);
     return () => { if (persistTimer.current) clearTimeout(persistTimer.current); };
-  }, [fmt, quality, resizeMode, maxW, scalePct, advanced, settingsLoaded]);
+  }, [fmt, quality, resizeMode, maxW, scalePct, advanced, settingsLoaded, buildConfig, persistLastConfig]);
 
   const handleConvert = async () => {
     const config = await buildConfig();
@@ -143,7 +143,7 @@ function App() {
     useTaskStore.setState((s) => ({
       isConverting: true,
       tasks: s.tasks.map((t) =>
-        t.id === id ? { ...t, status: "Pending" as const, progress: 0, error: null, output_path: null, size_after: null } : t,
+        t.id === id ? { ...t, status: "Pending" as const, error: null, output_path: null, size_after: null } : t,
       ),
     }));
     try { await convertBatch([{ id: task.id, source_path: task.source_path }], config); }
@@ -429,7 +429,15 @@ function App() {
                   <div style={switchRow}>
                     <span style={switchLbl}>完成后自动打开目录</span>
                     <label style={switchWrap}>
-                      <input type="checkbox" checked={autoOpen} onChange={(e) => setAutoOpen(e.target.checked)} />
+                    <input
+                      type="checkbox"
+                      checked={autoOpen}
+                      onChange={(e) => {
+                        const value = e.target.checked;
+                        setAutoOpen(value);
+                        persistAutoOpenOutput(value);
+                      }}
+                    />
                       <span style={{ ...switchTrack, background: autoOpen ? "var(--color-accent)" : "var(--color-border-strong)" }} />
                     </label>
                   </div>

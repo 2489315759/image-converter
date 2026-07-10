@@ -10,11 +10,7 @@ pub fn apply_advanced(img: DynamicImage, opts: &AdvancedOptions) -> DynamicImage
     } else {
         img
     };
-    let img = if opts.grayscale {
-        grayscale(img)
-    } else {
-        img
-    };
+    let img = if opts.grayscale { grayscale(img) } else { img };
     let img = if let Some(text) = opts.watermark.as_ref().filter(|s| !s.is_empty()) {
         add_watermark(img, text)
     } else {
@@ -68,9 +64,14 @@ pub fn remove_background(img: DynamicImage) -> DynamicImage {
         rgba.get_pixel(0, h - 1),
         rgba.get_pixel(w - 1, h - 1),
     ];
-    let bg = corners
-        .iter()
-        .fold([0u32; 4], |acc, p| [acc[0] + p.0[0] as u32, acc[1] + p.0[1] as u32, acc[2] + p.0[2] as u32, acc[3] + p.0[3] as u32]);
+    let bg = corners.iter().fold([0u32; 4], |acc, p| {
+        [
+            acc[0] + p.0[0] as u32,
+            acc[1] + p.0[1] as u32,
+            acc[2] + p.0[2] as u32,
+            acc[3] + p.0[3] as u32,
+        ]
+    });
     let bg = [bg[0] / 4, bg[1] / 4, bg[2] / 4];
 
     let threshold: u32 = 40; // 颜色差异阈值

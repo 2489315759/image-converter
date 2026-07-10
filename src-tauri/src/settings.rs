@@ -41,7 +41,6 @@ fn default_config() -> ConversionConfig {
         target_format: ImageFormat::Jpeg,
         resize: ResizeSpec::None,
         quality: Some(80),
-        keep_metadata: false,
         output_dir: PathBuf::new(),
         overwrite: OverwritePolicy::Rename,
         advanced: Default::default(),
@@ -56,7 +55,9 @@ pub struct AppPreferences {
 
 impl Default for AppPreferences {
     fn default() -> Self {
-        Self { auto_open_output: true }
+        Self {
+            auto_open_output: true,
+        }
     }
 }
 

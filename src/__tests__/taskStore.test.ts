@@ -83,7 +83,7 @@ describe("taskStore", () => {
     // reconvertAll 应把两者都回 Pending，id 不变
     useTaskStore.getState().reconvertAll({
       target_format: "WebP", resize: { type: "None" }, quality: 80,
-      keep_metadata: false, output_dir: "/out", overwrite: "Rename",
+      output_dir: "/out", overwrite: "Rename",
     });
 
     const tasks = useTaskStore.getState().tasks;

@@ -41,12 +41,15 @@ pub fn process_one(task: &BatchInput, config: &ConversionConfig) -> TaskProgress
     }));
 
     match result {
-        Ok(Ok(out)) => {
-            let size_after = std::fs::metadata(&out).map(|m| m.len()).ok();
+        Ok(Ok(outcome)) => {
+            let size_after = outcome
+                .output_path
+                .as_ref()
+                .and_then(|out| std::fs::metadata(out).map(|m| m.len()).ok());
             TaskProgress {
                 id,
-                status: TaskStatus::Completed,
-                output_path: Some(out),
+                status: outcome.status,
+                output_path: outcome.output_path,
                 size_before,
                 size_after,
                 error: None,
@@ -73,7 +76,12 @@ pub fn process_one(task: &BatchInput, config: &ConversionConfig) -> TaskProgress
 
 /// 运行整批任务。用独立 rayon 线程池限制并发（硬上限由调用方钳制）。
 /// 每项先发 Processing 事件，处理完发最终状态事件。单项失败不中断其余项。
-pub fn run_batch(app: AppHandle, tasks: Vec<BatchInput>, config: ConversionConfig, max_concurrency: usize) {
+pub fn run_batch(
+    app: AppHandle,
+    tasks: Vec<BatchInput>,
+    config: ConversionConfig,
+    max_concurrency: usize,
+) {
     let threads = max_concurrency.clamp(1, num_cpus::get() * 2);
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
@@ -111,7 +119,6 @@ mod tests {
             target_format: target,
             resize: ResizeSpec::None,
             quality: Some(80),
-            keep_metadata: false,
             output_dir: dir.to_path_buf(),
             overwrite: OverwritePolicy::Rename,
             advanced: crate::models::AdvancedOptions::default(),

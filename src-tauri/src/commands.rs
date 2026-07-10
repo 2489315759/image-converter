@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use tauri::Manager;
 use uuid::Uuid;
@@ -7,6 +8,8 @@ use crate::engine::format;
 use crate::models::{ConversionConfig, TaskError};
 use crate::scheduler::{self, BatchInput};
 use crate::settings::{self, AppSettings, Preset};
+
+static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 
 /// 递归扫描目录下的图片文件，供"导入文件夹"使用。
 /// 前端 drag-drop 不会自动展开文件夹，故由 Rust 侧递归收集。
@@ -41,13 +44,12 @@ pub fn scan_images(dir: PathBuf) -> Result<Vec<PathBuf>, String> {
 /// 单图转换命令。图像解码/编码是 CPU 密集型，用 spawn_blocking 避免阻塞 Tauri 异步运行时。
 /// 错误以 serde 序列化的 TaskError 字符串返回，前端可反序列化或直接展示。
 #[tauri::command]
-pub async fn convert_one(
-    source: PathBuf,
-    config: ConversionConfig,
-) -> Result<PathBuf, String> {
-    tokio::task::spawn_blocking(move || format::convert(&source, &config))
+pub async fn convert_one(source: PathBuf, config: ConversionConfig) -> Result<PathBuf, String> {
+    let source_for_convert = source.clone();
+    tokio::task::spawn_blocking(move || format::convert(&source_for_convert, &config))
         .await
         .map_err(|e| format!("任务线程异常: {}", e))?
+        .map(|outcome| outcome.output_path.unwrap_or(source))
         .map_err(task_error_to_string)
 }
 
@@ -95,18 +97,32 @@ fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 
 #[tauri::command]
 pub fn get_settings(app: tauri::AppHandle) -> Result<AppSettings, String> {
+    let _guard = SETTINGS_LOCK
+        .lock()
+        .map_err(|_| "设置锁不可用".to_string())?;
     let path = settings_path(&app)?;
     Ok(settings::load_settings_from(&path))
 }
 
 #[tauri::command]
-pub fn save_last_config(
-    app: tauri::AppHandle,
-    config: ConversionConfig,
-) -> Result<(), String> {
+pub fn save_last_config(app: tauri::AppHandle, config: ConversionConfig) -> Result<(), String> {
+    let _guard = SETTINGS_LOCK
+        .lock()
+        .map_err(|_| "设置锁不可用".to_string())?;
     let path = settings_path(&app)?;
     let mut s = settings::load_settings_from(&path);
     s.last_config = config;
+    settings::save_settings_to(&s, &path)
+}
+
+#[tauri::command]
+pub fn save_auto_open_output(app: tauri::AppHandle, auto_open_output: bool) -> Result<(), String> {
+    let _guard = SETTINGS_LOCK
+        .lock()
+        .map_err(|_| "设置锁不可用".to_string())?;
+    let path = settings_path(&app)?;
+    let mut s = settings::load_settings_from(&path);
+    s.auto_open_output = auto_open_output;
     settings::save_settings_to(&s, &path)
 }
 
@@ -116,6 +132,9 @@ pub fn save_preset(
     name: String,
     config: ConversionConfig,
 ) -> Result<Preset, String> {
+    let _guard = SETTINGS_LOCK
+        .lock()
+        .map_err(|_| "设置锁不可用".to_string())?;
     let path = settings_path(&app)?;
     let mut s = settings::load_settings_from(&path);
     let preset = Preset {
@@ -130,6 +149,9 @@ pub fn save_preset(
 
 #[tauri::command]
 pub fn delete_preset(app: tauri::AppHandle, preset_id: Uuid) -> Result<(), String> {
+    let _guard = SETTINGS_LOCK
+        .lock()
+        .map_err(|_| "设置锁不可用".to_string())?;
     let path = settings_path(&app)?;
     let mut s = settings::load_settings_from(&path);
     // 保留至少一个预设（默认）

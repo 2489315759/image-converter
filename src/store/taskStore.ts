@@ -36,7 +36,6 @@ export const useTaskStore = create<TaskState>((set, get) => ({
           source_format: guessFormat(s),
           target_format: targetFormat,
           status: "Pending" as const,
-          progress: 0,
           error: null,
           output_path: null,
           size_before: 0,
@@ -69,7 +68,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       isConverting: true,
       tasks: state.tasks.map((t) =>
         t.status === "Failed"
-          ? { ...t, status: "Pending", progress: 0, error: null, output_path: null, size_after: null }
+          ? { ...t, status: "Pending", error: null, output_path: null, size_after: null }
           : t,
       ),
     }));
@@ -92,7 +91,6 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       tasks: state.tasks.map((t) => ({
         ...t,
         status: "Pending" as const,
-        progress: 0,
         error: null,
         output_path: null,
         size_after: null,

@@ -3,6 +3,7 @@ import {
   deletePreset as ipcDeletePreset,
   getSettings as ipcGetSettings,
   saveLastConfig as ipcSaveLastConfig,
+  saveAutoOpenOutput as ipcSaveAutoOpenOutput,
   savePreset as ipcSavePreset,
 } from "../lib/ipc";
 import type { AppSettings, ConversionConfig, Preset } from "../lib/types";
@@ -15,6 +16,7 @@ interface SettingsState {
   load: () => Promise<void>;
   /** 持久化当前 last_config（设置变化时调用）。 */
   persistLastConfig: (config: ConversionConfig) => Promise<void>;
+  persistAutoOpenOutput: (autoOpenOutput: boolean) => Promise<void>;
   /** 保存预设并刷新列表。 */
   savePreset: (name: string, config: ConversionConfig) => Promise<Preset>;
   /** 删除预设并刷新列表。 */
@@ -40,6 +42,14 @@ export const useSettingsStore = create<SettingsState>((set) => ({
       await ipcSaveLastConfig(config);
     } catch (e) {
       console.error("保存设置失败:", e);
+    }
+  },
+
+  persistAutoOpenOutput: async (autoOpenOutput) => {
+    try {
+      await ipcSaveAutoOpenOutput(autoOpenOutput);
+    } catch (e) {
+      console.error("保存自动打开设置失败:", e);
     }
   },
 

@@ -1,6 +1,7 @@
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use image::codecs::jpeg::JpegEncoder;
 use image::ImageEncoder;
@@ -8,7 +9,15 @@ use image::{ExtendedColorType, GenericImageView};
 
 use crate::engine::advanced::apply_advanced;
 use crate::engine::resize::apply_resize;
-use crate::models::{ConversionConfig, ImageFormat, OverwritePolicy, TaskError};
+use crate::models::{ConversionConfig, ImageFormat, OverwritePolicy, TaskError, TaskStatus};
+
+static OUTPUT_WRITE_LOCK: Mutex<()> = Mutex::new(());
+
+#[derive(Debug, Clone)]
+pub struct ConversionOutcome {
+    pub status: TaskStatus,
+    pub output_path: Option<PathBuf>,
+}
 
 /// 将单张图片按 config 转换为目标格式并写出。
 ///
@@ -21,7 +30,7 @@ use crate::models::{ConversionConfig, ImageFormat, OverwritePolicy, TaskError};
 ///
 /// 高级处理（F-004，实验性）：去背景/黑白化/水印，在 resize 后、编码前应用。
 /// HEIC 编码暂不支持，返回 UnsupportedFormat（见 M3 spike）。
-pub fn convert(input: &Path, config: &ConversionConfig) -> Result<PathBuf, TaskError> {
+pub fn convert(input: &Path, config: &ConversionConfig) -> Result<ConversionOutcome, TaskError> {
     let reader = image::ImageReader::open(input).map_err(|e| TaskError::IoError(e.to_string()))?;
     let img = reader
         .with_guessed_format()
@@ -38,10 +47,23 @@ pub fn convert(input: &Path, config: &ConversionConfig) -> Result<PathBuf, TaskE
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "output".to_string());
     let ext = target_extension(config.target_format);
+    std::fs::create_dir_all(&config.output_dir).map_err(|e| TaskError::IoError(e.to_string()))?;
+    let _write_guard = OUTPUT_WRITE_LOCK
+        .lock()
+        .map_err(|_| TaskError::IoError("输出文件锁不可用".to_string()))?;
     let out = resolve_output_path(&config.output_dir, &stem, ext, config.overwrite);
+    if config.overwrite == OverwritePolicy::Skip && out.exists() {
+        return Ok(ConversionOutcome {
+            status: TaskStatus::Skipped,
+            output_path: None,
+        });
+    }
 
     encode(&img, config.target_format, config.quality, &out)?;
-    Ok(out)
+    Ok(ConversionOutcome {
+        status: TaskStatus::Completed,
+        output_path: Some(out),
+    })
 }
 
 /// 按目标格式编码写出。
@@ -71,8 +93,7 @@ fn encode(
             let encoder = webp::Encoder::from_image(img)
                 .map_err(|e| TaskError::EncodeError(e.to_string()))?;
             let encoded = encoder.encode(q);
-            std::fs::write(out, &*encoded)
-                .map_err(|e| TaskError::IoError(e.to_string()))?;
+            std::fs::write(out, &*encoded).map_err(|e| TaskError::IoError(e.to_string()))?;
         }
         ImageFormat::Png | ImageFormat::Bmp | ImageFormat::Tiff => {
             let fmt = match target {
@@ -108,12 +129,7 @@ fn target_extension(fmt: ImageFormat) -> &'static str {
 /// - Skip：若已存在则返回原路径（调用方决定是否跳过）
 /// - Overwrite：直接返回原路径
 /// - Rename：若已存在则追加 _1、_2 … 直到不冲突
-fn resolve_output_path(
-    dir: &Path,
-    stem: &str,
-    ext: &str,
-    policy: OverwritePolicy,
-) -> PathBuf {
+fn resolve_output_path(dir: &Path, stem: &str, ext: &str, policy: OverwritePolicy) -> PathBuf {
     let base = dir.join(format!("{}.{}", stem, ext));
     if !base.exists() {
         return base;
@@ -144,7 +160,6 @@ mod tests {
             target_format: target,
             resize: crate::models::ResizeSpec::None,
             quality: Some(80),
-            keep_metadata: false,
             output_dir: dir.to_path_buf(),
             overwrite: OverwritePolicy::Rename,
             advanced: crate::models::AdvancedOptions::default(),
@@ -159,7 +174,7 @@ mod tests {
         img.save(&src).unwrap();
 
         let config = cfg(ImageFormat::Jpeg, dir.path());
-        let out = convert(&src, &config).unwrap();
+        let out = convert(&src, &config).unwrap().output_path.unwrap();
 
         assert!(out.exists(), "输出文件应存在");
         assert_eq!(out.extension().unwrap(), "jpg");
@@ -176,7 +191,7 @@ mod tests {
         img.save(&src).unwrap();
 
         let config = cfg(ImageFormat::WebP, dir.path());
-        let out = convert(&src, &config).unwrap();
+        let out = convert(&src, &config).unwrap().output_path.unwrap();
         assert_eq!(out.extension().unwrap(), "webp");
         assert!(out.exists());
     }
@@ -203,7 +218,7 @@ mod tests {
         img.save(&src).unwrap();
 
         let config = cfg(ImageFormat::Jpeg, dir.path());
-        let out = convert(&src, &config).unwrap();
+        let out = convert(&src, &config).unwrap().output_path.unwrap();
 
         // 应输出 a_1.jpg 而非覆盖已有 a.jpg
         assert_eq!(out.file_name().unwrap(), "a_1.jpg");
@@ -212,6 +227,24 @@ mod tests {
             b"existing",
             "原 a.jpg 不应被覆盖"
         );
+    }
+
+    #[test]
+    fn skip_policy_preserves_existing_file_and_reports_skipped() {
+        let dir = tempdir().unwrap();
+        fs::write(dir.path().join("a.jpg"), b"existing").unwrap();
+        let src = dir.path().join("a.png");
+        image::RgbImage::from_pixel(2, 2, image::Rgb([1, 2, 3]))
+            .save(&src)
+            .unwrap();
+
+        let mut config = cfg(ImageFormat::Jpeg, dir.path());
+        config.overwrite = OverwritePolicy::Skip;
+        let outcome = convert(&src, &config).unwrap();
+
+        assert_eq!(outcome.status, TaskStatus::Skipped);
+        assert!(outcome.output_path.is_none());
+        assert_eq!(fs::read(dir.path().join("a.jpg")).unwrap(), b"existing");
     }
 
     #[test]
@@ -248,7 +281,11 @@ mod tests {
         let mut img = image::RgbImage::new(200, 200);
         for (x, y, px) in img.enumerate_pixels_mut() {
             let v = ((x + y) % 50) as u8;
-            *px = image::Rgb([v.wrapping_add((x * 3) as u8), v.wrapping_add((y * 2) as u8), v]);
+            *px = image::Rgb([
+                v.wrapping_add((x * 3) as u8),
+                v.wrapping_add((y * 2) as u8),
+                v,
+            ]);
         }
         let src = dir.path().join("detail.png");
         image::DynamicImage::ImageRgb8(img).save(&src).unwrap();
@@ -258,24 +295,22 @@ mod tests {
                 target_format: ImageFormat::Jpeg,
                 resize: crate::models::ResizeSpec::None,
                 quality: Some(5),
-                keep_metadata: false,
                 output_dir: dir.path().to_path_buf(),
                 overwrite: OverwritePolicy::Rename,
-            advanced: crate::models::AdvancedOptions::default(),
+                advanced: crate::models::AdvancedOptions::default(),
             };
-            convert(&src, &cfg).unwrap()
+            convert(&src, &cfg).unwrap().output_path.unwrap()
         };
         let high = {
             let cfg = ConversionConfig {
                 target_format: ImageFormat::Jpeg,
                 resize: crate::models::ResizeSpec::None,
                 quality: Some(95),
-                keep_metadata: false,
                 output_dir: dir.path().to_path_buf(),
                 overwrite: OverwritePolicy::Rename,
-            advanced: crate::models::AdvancedOptions::default(),
+                advanced: crate::models::AdvancedOptions::default(),
             };
-            convert(&src, &cfg).unwrap()
+            convert(&src, &cfg).unwrap().output_path.unwrap()
         };
 
         let low_size = std::fs::metadata(&low).unwrap().len();
@@ -295,7 +330,11 @@ mod tests {
         let mut img = image::RgbImage::new(200, 200);
         for (x, y, px) in img.enumerate_pixels_mut() {
             let v = ((x + y) % 50) as u8;
-            *px = image::Rgb([v.wrapping_add((x * 3) as u8), v.wrapping_add((y * 2) as u8), v]);
+            *px = image::Rgb([
+                v.wrapping_add((x * 3) as u8),
+                v.wrapping_add((y * 2) as u8),
+                v,
+            ]);
         }
         let src = dir.path().join("detail.png");
         image::DynamicImage::ImageRgb8(img).save(&src).unwrap();
@@ -305,24 +344,22 @@ mod tests {
                 target_format: ImageFormat::WebP,
                 resize: crate::models::ResizeSpec::None,
                 quality: Some(5),
-                keep_metadata: false,
                 output_dir: dir.path().to_path_buf(),
                 overwrite: OverwritePolicy::Rename,
-            advanced: crate::models::AdvancedOptions::default(),
+                advanced: crate::models::AdvancedOptions::default(),
             };
-            convert(&src, &cfg).unwrap()
+            convert(&src, &cfg).unwrap().output_path.unwrap()
         };
         let high = {
             let cfg = ConversionConfig {
                 target_format: ImageFormat::WebP,
                 resize: crate::models::ResizeSpec::None,
                 quality: Some(95),
-                keep_metadata: false,
                 output_dir: dir.path().to_path_buf(),
                 overwrite: OverwritePolicy::Rename,
-            advanced: crate::models::AdvancedOptions::default(),
+                advanced: crate::models::AdvancedOptions::default(),
             };
-            convert(&src, &cfg).unwrap()
+            convert(&src, &cfg).unwrap().output_path.unwrap()
         };
 
         let low_size = std::fs::metadata(&low).unwrap().len();

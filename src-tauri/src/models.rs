@@ -1,7 +1,7 @@
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use uuid::Uuid;
-use chrono::{DateTime, Utc};
 
 /// 支持的图片格式。HEIC 为实验性（构建期检测能力，不可用时降级为 UnsupportedFormat）。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -75,7 +75,6 @@ pub struct ConversionConfig {
     pub resize: ResizeSpec,
     /// 有损格式的质量参数，范围 1..100，由调用方校验。
     pub quality: Option<u8>,
-    pub keep_metadata: bool,
     pub output_dir: PathBuf,
     pub overwrite: OverwritePolicy,
     /// 高级处理（F-004），可选
@@ -91,7 +90,6 @@ pub struct ImageTask {
     pub source_format: ImageFormat,
     pub target_format: ImageFormat,
     pub status: TaskStatus,
-    pub progress: u8,
     pub error: Option<TaskError>,
     pub output_path: Option<PathBuf>,
     pub size_before: u64,
